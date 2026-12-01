@@ -112,6 +112,7 @@ export async function saveIgRule(input: {
   active: boolean;
   followGate: boolean;
   gateText: string;
+  card?: { title?: string; text?: string; b1Label?: string; b1Url?: string; b2Label?: string; b2Url?: string; image?: string };
 }): Promise<IgState> {
   await requireOwner();
   const keywords = str(input.keywords, 300);
@@ -121,7 +122,23 @@ export async function saveIgRule(input: {
   const gateText = str(input.gateText, 500);
   const id = input.id ? Math.trunc(Number(input.id)) : 0;
   if (!keywords) return { ok: false, message: "En az bir anahtar kelime yaz." };
-  if (!dmText) return { ok: false, message: "DM metnini yaz." };
+  // the card's own words and buttons; an address without "https://" gets it, anything that is not a web address is refused
+  const web = (v: unknown) => {
+    const u = str(v, 500);
+    if (!u) return "";
+    const full = /^https?:\/\//i.test(u) ? u : `https://${u}`;
+    try {
+      return new URL(full).toString();
+    } catch {
+      return "";
+    }
+  };
+  const c = input.card ?? {};
+  const card = { title: str(c.title, 80), text: str(c.text, 80), b1Label: str(c.b1Label, 20), b1Url: web(c.b1Url), b2Label: str(c.b2Label, 20), b2Url: web(c.b2Url), image: web(c.image) };
+  if ((str(c.b1Url, 500) && !card.b1Url) || (str(c.b2Url, 500) && !card.b2Url) || (str(c.image, 500) && !card.image))
+    return { ok: false, message: "Karttaki linklerden biri geçerli bir adres değil." };
+  const cardJson = Object.values(card).some(Boolean) ? JSON.stringify(card) : "";
+  if (!dmText && !card.b1Url) return { ok: false, message: "Kartın 1. butonuna bir link koy ya da yedek metni yaz." };
 
   // The post the rule is for: empty = every post; a video link is turned into that post's id; a bare id is kept.
   let mediaId = "";
@@ -141,14 +158,14 @@ export async function saveIgRule(input: {
     }
   }
 
-  const values = [keywords, mediaId, mediaUrl, dmText, replyText, input.active ? 1 : 0, input.followGate ? 1 : 0, gateText];
+  const values = [keywords, mediaId, mediaUrl, dmText, replyText, input.active ? 1 : 0, input.followGate ? 1 : 0, gateText, cardJson];
   if (id)
     await execute(
-      "UPDATE ig_rules SET keywords = ?, media_id = ?, media_url = ?, dm_text = ?, reply_text = ?, active = ?, follow_gate = ?, gate_text = ? WHERE id = ?",
+      "UPDATE ig_rules SET keywords = ?, media_id = ?, media_url = ?, dm_text = ?, reply_text = ?, active = ?, follow_gate = ?, gate_text = ?, card_json = ? WHERE id = ?",
       [...values, id],
     );
   else
-    await execute("INSERT INTO ig_rules (keywords, media_id, media_url, dm_text, reply_text, active, follow_gate, gate_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", values);
+    await execute("INSERT INTO ig_rules (keywords, media_id, media_url, dm_text, reply_text, active, follow_gate, gate_text, card_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
   const where = mediaId ? "Sadece seçtiğin videonun yorumlarında çalışır." : "Bütün gönderilerin yorumlarında çalışır.";
   return { ok: true, message: `${id ? "Kural güncellendi." : "Kural eklendi."} ${where}` };
 }

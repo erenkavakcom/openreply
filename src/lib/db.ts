@@ -85,6 +85,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS login_attempts_ip ON login_attempts (ip, at)`,
   // columns added after the first release; databases created before them get the column here
   `ALTER TABLE ig_rules ADD COLUMN IF NOT EXISTS media_url TEXT NOT NULL DEFAULT ''`,
+  // what the rule's DM card says, as JSON: title, text, two buttons, picture (RuleCard in lib/instagram.ts)
+  `ALTER TABLE ig_rules ADD COLUMN IF NOT EXISTS card_json TEXT`,
 ];
 
 function ensureSchema() {

@@ -33,13 +33,24 @@ export type Rule = {
   sent_count: number;
   follow_gate: boolean;
   gate_text: string;
+  card_json?: string | null;
 };
 export type Event = { id: number; username: string; comment_text: string; status: string; error: string; created_at: string };
 export type Stats = { dms: number; replies: number; queued: number; dmCap: number; replyCap: number };
-type Draft = { id?: number; keywords: string; mediaId: string; dmText: string; replyText: string; active: boolean; followGate: boolean; gateText: string };
+type Draft = { id?: number; keywords: string; mediaId: string; dmText: string; replyText: string; active: boolean; followGate: boolean; gateText: string; card: Card };
+/** the DM card's own words and buttons (RuleCard in lib/instagram) */
+type Card = { title: string; text: string; b1Label: string; b1Url: string; b2Label: string; b2Url: string; image: string };
+const NO_CARD: Card = { title: "", text: "", b1Label: "", b1Url: "", b2Label: "", b2Url: "", image: "" };
+const cardOf = (json?: string | null): Card => {
+  try {
+    return { ...NO_CARD, ...(JSON.parse(json || "{}") as Partial<Card>) };
+  } catch {
+    return NO_CARD;
+  }
+};
 type Tab = "rehber" | "kurallar" | "gonderimler";
 
-const EMPTY: Draft = { keywords: "", mediaId: "", dmText: "", replyText: "", active: true, followGate: false, gateText: "" };
+const EMPTY: Draft = { keywords: "", mediaId: "", dmText: "", replyText: "", active: true, followGate: false, gateText: "", card: NO_CARD };
 /** "instagram.com/reel/Dabc…/" → "reel/Dabc…", short enough for the rule's line */
 const shortLink = (url: string) => url.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/\/+$/, "");
 const RULES_PER_PAGE = 5;
@@ -110,6 +121,7 @@ export function Panel({
   stats,
   usage,
   defaultGateText,
+  postbacks,
 }: {
   connection: Connection;
   rules: Rule[];
@@ -119,6 +131,8 @@ export function Panel({
   stats: Stats;
   usage: { now: UsageNow; hours: UsageHour[]; tally: CallTally };
   defaultGateText: string;
+  /** whether Meta reports taps on template buttons to us; null = not read yet (read on the first gated send) */
+  postbacks?: { ok: boolean; why: string } | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -287,7 +301,7 @@ export function Panel({
             <CopyField name="Callback URL" value={`${connection.siteUrl}/api/instagram/webhook`} />
             <CopyField name="Verify token" value={connection.verifyToken} />
             <p>
-              Kaydettikten sonra altta çıkan listede <b>comments</b> ve <b>messages</b> satırlarındaki <b>Subscribe</b> düğmelerini aç. Webhook
+              Kaydettikten sonra altta çıkan listede <b>comments</b>, <b>messages</b> ve <b>messaging_postbacks</b> satırlarındaki <b>Subscribe</b> düğmelerini aç (sonuncusu mesajın altında kalan butonların dokunuşunu bildirir; açmazsan hızlı yanıt butonu gider). Webhook
               hesabının yanındaki anahtar da açık olmalı.
             </p>
           </Step>
@@ -389,15 +403,6 @@ export function Panel({
                 <input value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} className={input} placeholder="link, rehber" />
               </label>
               <label>
-                <span className={label}>Gönderilecek DM</span>
-                <textarea value={draft.dmText} onChange={(e) => setDraft({ ...draft, dmText: e.target.value })} rows={4} className={input} placeholder="Selam! İstediğin rehber burada: https://..." />
-              </label>
-              <label>
-                <span className={label}>Yorumun altına herkese açık yanıt</span>
-                <span className={hint}>Boşsa &quot;DM&apos;den gönderdim 🙌&quot; gibi yanıtlardan biri gider. Birkaç seçeneği | ile ayır.</span>
-                <input value={draft.replyText} onChange={(e) => setDraft({ ...draft, replyText: e.target.value })} className={input} placeholder="DM'ine gönderdim 🙌 | Mesajlarına bak 📩" />
-              </label>
-              <label>
                 <span className={label}>Video linki (isteğe bağlı)</span>
                 <span className={hint}>
                   Instagram&apos;daki videonun linkini yapıştır; kural sadece o videonun yorumlarında çalışır. Boşsa tüm gönderilerde çalışır. Aynı kelimeyle
@@ -411,21 +416,87 @@ export function Panel({
                   placeholder="https://www.instagram.com/reel/…"
                 />
               </label>
+              <fieldset className="grid gap-3 rounded-xl p-3.5 ring-1 ring-white/10">
+                <legend className="px-1 text-sm font-semibold">DM kartı</legend>
+                <p className="text-xs text-mist">
+                  Kişiye giden mesaj bu kart: başlık, açıklama ve en fazla iki buton. Linki butona koy; mesajın içine link yazılmaz. Prompt ya da uzun bir içerik vereceksen onu kendi
+                  sayfana koyup linkini butona yaz. Görsel linki verirsen kart resimli gider.
+                </p>
+                <div className="grid gap-3">
+                  <label>
+                    <span className={label}>Başlık (en fazla 80 karakter)</span>
+                    <input value={draft.card.title} maxLength={80} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, title: e.target.value } })} className={input} placeholder="Teşekkürler, işte burada!" />
+                  </label>
+                  <label>
+                    <span className={label}>Açıklama (en fazla 80 karakter)</span>
+                    <input value={draft.card.text} maxLength={80} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, text: e.target.value } })} className={input} placeholder="Aşağıdaki butona dokun, hemen açılsın." />
+                  </label>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+                  <label>
+                    <span className={label}>1. buton adı (20 karakter)</span>
+                    <input value={draft.card.b1Label} maxLength={20} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, b1Label: e.target.value } })} className={input} placeholder="Linki aç" />
+                  </label>
+                  <label>
+                    <span className={label}>1. buton linki</span>
+                    <input value={draft.card.b1Url} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, b1Url: e.target.value } })} className={input} placeholder="https://..." />
+                  </label>
+                  <label>
+                    <span className={label}>2. buton adı (20 karakter)</span>
+                    <input value={draft.card.b2Label} maxLength={20} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, b2Label: e.target.value } })} className={input} placeholder="YouTube kanalım" />
+                  </label>
+                  <label>
+                    <span className={label}>2. buton linki (boşsa ikinci buton çıkmaz)</span>
+                    <input value={draft.card.b2Url} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, b2Url: e.target.value } })} className={input} placeholder="https://..." />
+                  </label>
+                </div>
+                <div className="grid gap-3">
+                  <label>
+                    <span className={label}>Görsel linki (isteğe bağlı, herkese açık bir resim adresi)</span>
+                    <input value={draft.card.image} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, image: e.target.value } })} className={input} placeholder="https://.../kapak.jpg" />
+                  </label>
+                </div>
+              </fieldset>
               <div className="rounded-xl bg-navy-1 p-3.5 ring-1 ring-white/8">
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" checked={draft.followGate} onChange={(e) => setDraft({ ...draft, followGate: e.target.checked })} className="mt-0.5 size-4 accent-[#d62a0d]" />
                   <span>
                     <b>Sadece takip edenlere gönder</b>
-                    <span className="block text-xs text-mist">Önce &quot;takip et&quot; mesajı ve &quot;Takip ettim ✅&quot; butonu gider; butona dokununca takip ediyorsa link gönderilir.</span>
+                    <span className="block text-xs text-mist">
+                      Önce &quot;takip ediyor musun?&quot; sorusu ve &quot;Evet ✅&quot; butonu gider. Butona dokununca Instagram&apos;a sorulur: takip ediyorsa kart gönderilir, etmiyorsa profil
+                      butonu ve &quot;Takip ettim ✅&quot; butonu gider.
+                    </span>
+                    <span className={`mt-1 block text-xs ${postbacks && !postbacks.ok ? "text-amber-300" : "text-mist"}`}>
+                      {postbacks == null
+                        ? "Buton türü ilk gönderimde belli olur: Meta'da messaging_postbacks aboneliği varsa kalıcı buton, yoksa hızlı yanıt butonu gider."
+                        : postbacks.ok
+                          ? "Kalıcı buton açık: Meta buton dokunuşlarını bildiriyor."
+                          : `Hızlı yanıt butonu gidiyor. ${postbacks.why} Kalıcı buton için Meta'daki webhook alanlarında messaging_postbacks'e de abone ol.`}
+                    </span>
                   </span>
                 </label>
                 {draft.followGate && (
                   <label className="mt-3 block">
-                    <span className={label}>&quot;Takip et&quot; mesajı (boşsa varsayılan)</span>
+                    <span className={label}>İlk mesaj (boşsa hazır sorulardan biri gider)</span>
                     <textarea value={draft.gateText} onChange={(e) => setDraft({ ...draft, gateText: e.target.value })} rows={2} className={input} placeholder={defaultGateText} />
                   </label>
                 )}
               </div>
+              <details className="rounded-xl bg-navy-1 p-3.5 ring-1 ring-white/8">
+                <summary className="cursor-pointer text-sm font-semibold">Diğer ayarlar (yedek metin, yoruma açık yanıt)</summary>
+                <div className="mt-3 grid gap-3">
+              <label>
+                <span className={label}>Yedek metin (isteğe bağlı)</span>
+                <span className={hint}>Instagram kartı kabul etmezse bu yazı gider. Kartta buton linki yoksa, buradaki ilk link butona konur. Linksiz bir metin yazarsan düz yazı olarak gider.</span>
+                <textarea value={draft.dmText} onChange={(e) => setDraft({ ...draft, dmText: e.target.value })} rows={3} className={input} placeholder="Selam! İstediğin rehber burada: https://..." />
+              </label>
+              <label>
+                <span className={label}>Yorumun altına herkese açık yanıt</span>
+                <span className={hint}>Boşsa &quot;DM&apos;den gönderdim 🙌&quot; gibi yanıtlardan biri gider. Birkaç seçeneği | ile ayır.</span>
+                <input value={draft.replyText} onChange={(e) => setDraft({ ...draft, replyText: e.target.value })} className={input} placeholder="DM'ine gönderdim 🙌 | Mesajlarına bak 📩" />
+              </label>
+                </div>
+              </details>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} className="size-4 accent-[#d62a0d]" />
                 Açık
@@ -496,6 +567,7 @@ export function Panel({
                             active: r.active,
                             followGate: r.follow_gate,
                             gateText: r.gate_text,
+                            card: cardOf(r.card_json),
                           })
                         }
                       >

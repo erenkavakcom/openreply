@@ -16,10 +16,12 @@ const KEY = "instagram";
 // fills Meta's hourly allowance and keeps the link waiting. So by default it is never asked:
 // PRECHECK_FOLLOW: when a comment comes in. Everyone gets the "follow me" message with the button first (a follow
 //   remembered from an earlier check still skips the button, without a call to Meta).
-// ASK_ON_TAP: when the "Takip ettim" button is tapped. Off, the tap itself is enough and the link goes at once.
-// Set either to true to ask Instagram again at that step.
+// ASK_ON_TAP: when the button under the first message is tapped. On since 1.6.0: the first message now asks "do you
+//   follow me?", so the answer has to be checked (one call per tap; a person who does not follow gets a button to the
+//   profile). Off, the tap itself is enough and the content goes at once.
+// Set either the other way to change that step.
 const PRECHECK_FOLLOW = false;
-const ASK_ON_TAP = false;
+const ASK_ON_TAP = true;
 
 export type IgSettings = {
   /** long-lived Instagram user token (60 days, refreshed here before it runs out) */
@@ -62,26 +64,124 @@ export type IgRule = {
   sent_count: number;
   /** 1 = the link goes only to followers: the first DM asks to follow and offers a "followed" button */
   follow_gate: number;
-  /** the first DM of a follow-gated rule; empty = the default text */
+  /** the first DM of a follow-gated rule; empty = one of the default questions */
   gate_text: string;
+  /** the DM card's own words and buttons as JSON (RuleCard); empty or a missing field = the defaults */
+  card_json?: string | null;
+};
+/** What a rule's DM card shows, each field optional. Instagram's limits: 80 characters for the title and the text,
+ *  20 for a button's name. */
+export type RuleCard = {
+  /** the bold line; empty = "Teşekkürler, işte burada!" */
+  title?: string;
+  /** the line under it; empty = the rule's DM text without its link */
+  text?: string;
+  /** first button: its name and where it goes; empty = "Linki aç" and the first link in the DM text */
+  b1Label?: string;
+  b1Url?: string;
+  /** second button, shown only when it has an address */
+  b2Label?: string;
+  b2Url?: string;
+  /** the picture's address; empty = a card without a picture */
+  image?: string;
+};
+export const ruleCard = (rule: Pick<IgRule, "card_json">): RuleCard => {
+  try {
+    const c = JSON.parse(rule.card_json || "{}");
+    return c && typeof c === "object" ? (c as RuleCard) : {};
+  } catch {
+    return {};
+  }
 };
 
-export const DEFAULT_GATE_TEXT =
+/** the text every follow-gated rule had until 1.6.0; a rule that still carries it gets the questions instead */
+const OLD_GATE_TEXT =
   "Selam! 🙌 Linki göndermem için önce hesabımı takip et. Takip ettikten sonra buraya dönüp aşağıdaki \"Takip ettim ✅\" butonuna dokun, link hemen gelsin 👇";
+/** shown in the panel as the example of a first message */
+export const DEFAULT_GATE_TEXT = "Selam! 🙌 Yorumunu gördüm. Göndermeden önce sorayım: beni takip ediyor musun?";
+/** The first message of a follow-gated rule that has no text of its own: one of these at random, with the rule's
+ *  word in place of {kelime}. A question, not a condition, and never the same sentence to everyone: the same text
+ *  sent to thousands is what Instagram's spam filter reads, and its rules name "follow me first" gating. No link. */
+const GATE_QUESTIONS = [
+  "Selam! 🙌 {kelime} yazdığın için yazıyorum. Göndermeden önce sorayım: beni takip ediyor musun?",
+  "Selam 👋 {kelime} yazmışsın, istediğin hazır. Takipte misin?",
+  "Hey! {kelime} yorumunu gördüm. Hemen gönderiyorum, önce sorayım: beni takip ediyor musun?",
+  "Merhaba 🙌 {kelime} için istediğini ayırdım. Takipte misin?",
+  "Selam! {kelime} yorumunu gördüm, her şey hazır. Beni takip ediyor musun?",
+  "Hey 👋 {kelime} yazmışsın. Göndermeden önce sorayım: takip ediyor musun?",
+  "Selam! {kelime} yazanlara gönderiyorum. Sen takipte misin?",
+  "Merhaba! {kelime} yazdığın için sana ayırdım 🙌 Beni takip ediyor musun?",
+];
+export const gateTextFor = (rule: IgRule, pick = Math.random()) => {
+  if (rule.gate_text && rule.gate_text !== OLD_GATE_TEXT) return rule.gate_text;
+  const word = (rule.keywords.split(",").map((k) => k.trim()).find(Boolean) ?? "").toLocaleUpperCase("tr-TR");
+  if (!word) return DEFAULT_GATE_TEXT;
+  return GATE_QUESTIONS[Math.floor(pick * GATE_QUESTIONS.length) % GATE_QUESTIONS.length].replace("{kelime}", word);
+};
 /** the public answer under the comment when a rule leaves its own empty; one of these is picked at random */
 export const DEFAULT_REPLY_TEXT = "DM'den gönderdim 🙌 | Gönderdim, mesajlarına bak 📩 | Linki DM'ine attım 🙌";
 const GATE_BUTTON = "Takip ettim ✅";
-const NOT_YET_TEXT = "Henüz takip etmiyorsun gibi görünüyor 🙂 Takip ettikten sonra butona tekrar dokun 👇";
+/** the button under the first message's question */
+const ASK_BUTTON = "Evet ✅";
+const PROFILE_BUTTON = "Profile git";
+const NOT_YET_TEXT = "Henüz takip etmiyorsun gibi görünüyor. Profilime gir, takip et, sonra aşağıdaki butona dokun 👇";
 /** after this many "not following yet" answers we stop replying to that person's taps */
 const MAX_GATE_TRIES = 5;
 
-/** The message with a "followed" quick-reply button; the payload ties the tap back to the comment's row. */
-const gateMessage = (text: string, eventId: number) => ({
-  text,
-  quick_replies: [{ content_type: "text", title: GATE_BUTTON, payload: `IGF:${eventId}` }],
+type CardButton = { type: "postback"; title: string; payload: string } | { type: "web_url"; title: string; url: string };
+/** A message with buttons that stay under it (Meta's button template; the text takes 640 characters, a title 20). */
+const buttonCard = (text: string, buttons: CardButton[]) => ({
+  attachment: { type: "template", payload: { template_type: "button", text: [...text].slice(0, 640).join(""), buttons } },
 });
-/** Plain-text fallback for when Instagram refuses the button in a private reply. */
-const gatePlain = (text: string) => ({ text: `${text.replace(/\s*👇\s*$/, "")}\n\nTakip ettikten sonra bu mesaja "tamam" yazman yeterli.` });
+/** the payload ties the tap back to the comment's row */
+const tapButton = (title: string, eventId: number): CardButton => ({ type: "postback", title, payload: `IGF:${eventId}` });
+/** The first message: the question with its button. */
+const gateCard = (text: string, eventId: number) => buttonCard(text, [tapButton(ASK_BUTTON, eventId)]);
+/** "Not following yet": a button to the profile and the "followed" button. */
+const notYetCard = (eventId: number, username: string) =>
+  buttonCard(NOT_YET_TEXT, [
+    ...(username ? [{ type: "web_url", title: PROFILE_BUTTON, url: `https://www.instagram.com/${encodeURIComponent(username)}/` } as CardButton] : []),
+    tapButton(GATE_BUTTON, eventId),
+  ]);
+/** The same with a quick-reply button: for when Instagram refuses the template, and for accounts whose webhook does
+ *  not report template taps (see postbacksOn). */
+const gateMessage = (text: string, eventId: number, title = GATE_BUTTON) => ({
+  text,
+  quick_replies: [{ content_type: "text", title, payload: `IGF:${eventId}` }],
+});
+/** Plain-text fallback for when Instagram refuses every button in a private reply. */
+const gatePlain = (text: string, hint = 'Takip ettikten sonra bu mesaja "tamam" yazman yeterli.') => ({ text: `${text.replace(/\s*👇\s*$/, "")}\n\n${hint}` });
+const ASK_HINT = 'Takip ediyorsan bu mesaja "evet" yazman yeterli.';
+
+const URL_IN_TEXT = /https?:\/\/[^\s]+/i;
+/**
+ * What a rule sends as its content, best shape first: a card with buttons when there is a link to put on one (the
+ * card's own, or the first link in the DM text), and the DM text as it always went. No link written into the message
+ * and no long text repeated to everyone: links sit behind buttons, as the tools that send at volume do. A rule with
+ * no link anywhere sends its text as before.
+ */
+export const contentShapes = (rule: IgRule): object[] => {
+  const c = ruleCard(rule);
+  const clip = (t: string | undefined, max: number) => [...(t ?? "").trim()].slice(0, max).join("");
+  const found = (rule.dm_text.match(URL_IN_TEXT)?.[0] ?? "").replace(/[).,;:!?]+$/, "");
+  const b1 = c.b1Url?.trim() || found;
+  if (!b1) return [{ text: rule.dm_text }];
+  const buttons: CardButton[] = [{ type: "web_url", title: clip(c.b1Label, 20) || "Linki aç", url: b1 }];
+  if (c.b2Url?.trim()) buttons.push({ type: "web_url", title: clip(c.b2Label, 20) || "Diğer link", url: c.b2Url.trim() });
+  const title = clip(c.title, 80) || "Teşekkürler, işte burada!";
+  // the DM text without its links, when the card has no text of its own
+  const rest = rule.dm_text.replace(new RegExp(URL_IN_TEXT.source, "gi"), "").replace(/\s+/g, " ").replace(/\s*[:👇]\s*$/u, "").trim();
+  const text = clip(c.text, 80) || clip(rest, 80);
+  const image = c.image?.trim();
+  const plain = rule.dm_text.trim() || `${title}\n\n${buttons.map((b) => (b.type === "web_url" ? b.url : "")).join("\n")}`;
+  return [
+    ...(image
+      ? [{ attachment: { type: "template", payload: { template_type: "generic", elements: [{ title, ...(text ? { subtitle: text } : {}), image_url: image, buttons }] } } }]
+      : []),
+    buttonCard(text ? `${title}\n${text}` : title, buttons),
+    { text: plain },
+  ];
+};
 
 export type IgEvent = {
   id: number;
@@ -387,6 +487,8 @@ type SendState = {
   pageWaitSince: number;
   /** the queue is being sent right now */
   running: boolean;
+  /** whether Meta sends us the taps on template buttons (the "messaging_postbacks" subscription), and when that was read */
+  postbacks?: { ok: boolean; at: number; why?: string };
 };
 const G: SendState = ((globalThis as unknown as { __igSend?: SendState }).__igSend ??= {
   limitedUntil: 0,
@@ -449,6 +551,31 @@ const PACED_NOTE = `Sırada: DM'ler saatte ${DM_PACE_PER_HOUR} ile aralıklı gi
 // the Page the Instagram account hangs on, that Page's token is read once and every call goes out with it. If Meta
 // refuses the Page token, the saved token takes over again. Instagram-login tokens (IGAA…) are used as they are.
 const onPage = (s: IgSettings) => Boolean(s.host !== "instagram" && s.pageToken && !G.pageOff);
+/**
+ * A button that stays under a message (the template's postback button) reports its tap through a webhook field of
+ * its own, "messaging_postbacks". A quick reply's tap comes as an ordinary message, which every setup receives. An
+ * account not subscribed to that field would send the button and never hear the tap: the person would wait for
+ * nothing. So the subscription is read from Meta (every six hours, one call) and the template button is used only
+ * when it is there; otherwise, and whenever the answer cannot be read, the quick reply goes as it always did.
+ */
+async function postbacksOn(s: IgSettings): Promise<boolean> {
+  const now = Date.now();
+  if (G.postbacks && now - G.postbacks.at < (G.postbacks.ok ? 6 : 1) * 3_600_000) return G.postbacks.ok;
+  let ok = false;
+  let why = "";
+  try {
+    const r = await graph<{ data?: { subscribed_fields?: string[] }[] }>("/me/subscribed_apps", { token: tok(s), host: s.host });
+    ok = (r.data ?? []).some((a) => (a.subscribed_fields ?? []).includes("messaging_postbacks"));
+    if (!ok) why = "Meta'da bu hesabın aboneliklerinde messaging_postbacks yok.";
+  } catch (e) {
+    if (isRateLimit(e)) pauseForLimit();
+    why = `Abonelik okunamadı: ${(e as Error).message.slice(0, 120)}`;
+  }
+  G.postbacks = { ok, at: now, why };
+  return ok;
+}
+/** for the panel: null = not read yet */
+export const postbackState = () => (G.postbacks ? { ok: G.postbacks.ok, why: G.postbacks.why ?? "" } : null);
 /** The token calls go out with: the Page's when there is one, else the saved one. */
 const tok = (s: IgSettings) => {
   if (onPage(s)) {
@@ -931,8 +1058,11 @@ async function deliver(ev: EventRow, rule: IgRule) {
   // paced: one DM per slot; this comment waits in the queue for a later one (not a failed attempt)
   // (due at once: the queue waits for the slot itself, so arrival order is kept)
   if (!(await takeDmSlot())) return retry(ev, PACED_NOTE, 0, false);
-  const gateText = rule.gate_text || DEFAULT_GATE_TEXT;
-  const messages = gated ? [gateMessage(gateText, ev.id), gatePlain(gateText)] : [{ text: rule.dm_text }];
+  const gateText = gateTextFor(rule);
+  // the button that stays goes only when Meta reports its taps to us (see postbacksOn); otherwise the quick reply
+  const messages = gated
+    ? [...((await postbacksOn(s)) ? [gateCard(gateText, ev.id)] : []), gateMessage(gateText, ev.id, ASK_BUTTON), gatePlain(gateText, ASK_HINT)]
+    : contentShapes(rule);
   const notes: string[] = [];
   let delivered = false;
   let kind: FailKind = "final";
@@ -1241,6 +1371,17 @@ async function answerTap(ev: TapEvent, rule: IgRule, s: IgSettings, sender: stri
       body: JSON.stringify({ recipient: { id: sender }, message }),
     });
 
+  // each shape in turn: Instagram refusing a template must not cost the person their message
+  const sendFirst = async (shapes: object[]) => {
+    for (const [i, shape] of shapes.entries()) {
+      try {
+        return await sendDm(shape);
+      } catch (e) {
+        if (i === shapes.length - 1 || isRateLimit(e)) throw e;
+      }
+    }
+  };
+
   let follows: boolean | undefined = true;
   if (ASK_ON_TAP) {
     let limited = false;
@@ -1263,18 +1404,15 @@ async function answerTap(ev: TapEvent, rule: IgRule, s: IgSettings, sender: stri
     if (follows || unknown) {
       // only a follow Instagram itself reported is remembered, never a tap alone
       if (ASK_ON_TAP && follows) await rememberFollower(sender);
-      await sendDm({ text: rule.dm_text });
+      await sendFirst(contentShapes(rule));
       await execute("UPDATE ig_events SET status = 'sent', ig_user_id = ?, error = ?, next_try_at = NULL WHERE id = ?", [
         sender.slice(0, 40),
-        !ASK_ON_TAP ? "Takip ettim'e bastı, link gönderildi." : unknown ? "Takip durumu öğrenilemedi, link yine de gönderildi." : "Takip etti, link gönderildi.",
+        !ASK_ON_TAP ? "Butona bastı, içerik gönderildi." : unknown ? "Takip durumu öğrenilemedi, içerik yine de gönderildi." : "Takip ediyor, içerik gönderildi.",
         ev.id,
       ]);
       await execute("UPDATE ig_rules SET sent_count = sent_count + 1 WHERE id = ?", [rule.id]);
     } else {
-      await sendDm(gateMessage(NOT_YET_TEXT, ev.id)).catch((e) => {
-        if (isRateLimit(e)) throw e;
-        return sendDm(gatePlain(NOT_YET_TEXT));
-      });
+      await sendFirst([...((await postbacksOn(s)) ? [notYetCard(ev.id, s.username ?? "")] : []), gateMessage(NOT_YET_TEXT, ev.id), gatePlain(NOT_YET_TEXT)]);
       await execute("UPDATE ig_events SET status = 'gated', gate_tries = gate_tries + 1, next_try_at = NULL, error = ? WHERE id = ?", [
         `Henüz takip etmiyor (${Number(ev.gate_tries) + 1}. kontrol).`,
         ev.id,

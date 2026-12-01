@@ -67,7 +67,7 @@ gizlilik sayfası) orada hazır, yapıştırman gerekenler (token, gizli anahtar
    **Instagram'da mesajları ve içeriği yönet**.
 3. *Instagram API → API setup with Instagram login* → **Generate token** ile token'ı al; **Instagram app secret**'ı kopyala;
    ikisini panele yapıştır.
-4. Aynı sayfada **Configure webhooks**: panelden Callback URL ve Verify token'ı yapıştır → **comments** ve **messages**'a abone ol.
+4. Aynı sayfada **Configure webhooks**: panelden Callback URL ve Verify token'ı yapıştır → **comments**, **messages** ve **messaging_postbacks**'e abone ol (sonuncusu mesajın altında kalan butonların dokunuşunu bildirir; açmazsan hızlı yanıt butonu gider).
 5. *Uygulama ayarları → Temel*: gizlilik ve veri silme adreslerini (panelde hazır) yapıştır → uygulamayı **Live** moda al.
 6. Panelde kural ekle, **başka bir hesaptan** yorum yazıp dene.
 
@@ -134,6 +134,16 @@ bir kez çalıştırır; ama her yeni yorum ve paneli her açışın da sırayı
 **Verileri ne kadar saklanıyor?** Yalnızca eşleşen yorumların kısa kaydı, en fazla 90 gün. Ayrıntısı sitendeki `/gizlilik` sayfasında.
 
 ## Sürüm notları
+
+**1.6.0 (1 Aralık 2026)**
+
+- **İçerik artık kartla gidiyor.** Her kuralda yeni "DM kartı" bölümü var: başlık, açıklama, iki buton (ad ve link) ve isteğe bağlı görsel. Link mesajın içine yazılmıyor, butonun arkasında duruyor. Aynı linkin ya da aynı uzun metnin binlerce mesajda aynen gitmesi Instagram'ın spam filtresinin baktığı şey; kart bunu ortadan kaldırıyor.
+- **Eski kurallar kendiliğinden karta dönüyor.** Kartı doldurmadıysan, DM metnindeki ilk link "Linki aç" butonuna konur, metnin geri kalanı kartın açıklaması olur. Linksiz bir metin eskisi gibi düz yazı olarak gider.
+- **"Gönderilecek DM" artık isteğe bağlı** ve adı "Yedek metin": Instagram kartı kabul etmezse o gider. "Diğer ayarlar" altında duruyor.
+- **Takip adımı soru soruyor.** İlk mesaj "önce takip et" şartı yerine "takip ediyor musun?" diye soruyor ve altında "Evet ✅" butonu var. Kendi metnini yazmadıysan sekiz hazır sorudan biri, kuralın kelimesiyle gider; böylece herkese aynı cümle gitmez. Meta'nın spam kuralları, bir içeriği görmek için takibi şart koşmayı yasak örnekler arasında sayıyor.
+- **Takip gerçekten kontrol ediliyor.** Butona dokununca Instagram'a sorulur. Takip ediyorsa kart gider; etmiyorsa profile giden bir buton ve "Takip ettim ✅" butonu gider. Instagram cevap vermezse içerik yine gönderilir.
+- **Kalıcı buton, sadece dokunuşu bize ulaşıyorsa.** Mesajın altında kalan butonun dokunuşu Meta'dan `messaging_postbacks` aboneliğiyle gelir. Panel bu aboneliği kendisi okur: varsa kalıcı buton, yoksa eskisi gibi hızlı yanıt butonu gider, dokunuş kaybolmaz. Kalıcı butonu açmak için Meta'daki uygulamada webhook alanlarına `messaging_postbacks` ekle (Kurulum rehberinde yazıyor). Durum, kuralın "Sadece takip edenlere gönder" kutusunda görünür.
+- Güncellemek için: GitHub'daki kopyanda **Sync fork**. Veritabanı ilk açılışta kendini günceller, kuralların durur.
 
 **1.5.1 (24 Kasım 2026)**
 
