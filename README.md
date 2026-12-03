@@ -135,6 +135,11 @@ bir kez çalıştırır; ama her yeni yorum ve paneli her açışın da sırayı
 
 ## Sürüm notları
 
+**1.6.2 (3 Aralık 2026)**
+
+- **Kart görselinin renkleri ayarlanıyor.** Kurallar sekmesinin altındaki yeni "Kart görseli" bölümünden arka plan ve vurgu rengini seç (kendi sitenin renkleri gibi); yanında önizlemesi çıkar. Bütün kuralların görseli bu renklerle çizilir.
+- Görseldeki Türkçe harfler (ş, ğ, İ) artık diğer harflerle aynı kalınlıkta.
+
 **1.6.1 (3 Aralık 2026)**
 
 - **Kartın görseli kendiliğinden çiziliyor.** Kurala resim eklemene gerek yok: kart, ortasında büyük harflerle bir yazı ve üstünde hesabının adı olan bir görselle gider. Yazıyı kuralın "DM kartı" bölümündeki yeni **Görsele yazılacak yazı** alanına yazarsın (en fazla 60 karakter; boşsa ilk anahtar kelime yazılır). Kendi resmini kullanmak istersen "Kendi görselin" alanına adresini yaz, çizilen yerine o gider.

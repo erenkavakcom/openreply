@@ -15,8 +15,18 @@ const fonts = (["latin-800", "latin-ext-800"] as const).map((f) => ({
   style: "normal" as const,
 }));
 
-const NAVY = "#071030";
-const BRAND = "#D62A0D";
+export type CardLook = { bg: string; accent: string };
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** a colour between two, for the glow behind the text */
+const mix = (a: string, b: string, t: number) => {
+  const [x, y] = [rgb(a), rgb(b)];
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(",")})`;
+};
+/** white on a dark colour, near-black on a light one */
+const inkOn = (hex: string) => {
+  const [r, g, b] = rgb(hex);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? "#0b1020" : "#ffffff";
+};
 export const CARD_SIZE = { width: 1080, height: 1080 };
 
 /** Large for a word, smaller for a sentence: sized so the longest word fits the width and the lines fit the band. */
@@ -28,9 +38,9 @@ const sizeFor = (text: string) => {
   return Math.min(byWord, byLength);
 };
 
-function Corner({ pos }: { pos: "tl" | "tr" | "bl" | "br" }) {
+function Corner({ pos, color }: { pos: "tl" | "tr" | "bl" | "br"; color: string }) {
   // the image renderer chokes on style keys set to undefined, so only the needed ones are added
-  const b = "4px solid rgba(255,255,255,0.85)";
+  const b = `4px solid ${color}`;
   const style: Record<string, string | number> = { position: "absolute", width: 44, height: 44 };
   style[pos[0] === "t" ? "top" : "bottom"] = 28;
   style[pos[1] === "l" ? "left" : "right"] = 28;
@@ -39,8 +49,9 @@ function Corner({ pos }: { pos: "tl" | "tr" | "bl" | "br" }) {
   return <div style={style} />;
 }
 
-export async function renderCard({ text, username }: { text: string; username?: string }) {
+export async function renderCard({ text, username, look }: { text: string; username?: string; look: CardLook }) {
   const size = sizeFor(text);
+  const ink = inkOn(look.bg);
   return new ImageResponse(
     (
       <div
@@ -51,18 +62,18 @@ export async function renderCard({ text, username }: { text: string; username?: 
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: NAVY,
-          backgroundImage: "radial-gradient(circle at 50% 50%, #1b2a6b 0%, #071030 70%)",
-          color: "white",
+          backgroundColor: look.bg,
+          backgroundImage: `radial-gradient(circle at 50% 50%, ${mix(look.bg, look.accent, 0.3)} 0%, ${look.bg} 70%)`,
+          color: ink,
           fontFamily: "Nunito, Nunito Ext",
           position: "relative",
         }}
       >
-        <Corner pos="tl" />
-        <Corner pos="tr" />
-        <Corner pos="bl" />
-        <Corner pos="br" />
-        {username ? <div style={{ display: "flex", fontSize: 38, fontWeight: 800, color: "rgba(255,255,255,0.75)", letterSpacing: 1 }}>@{username}</div> : null}
+        <Corner pos="tl" color={ink} />
+        <Corner pos="tr" color={ink} />
+        <Corner pos="bl" color={ink} />
+        <Corner pos="br" color={ink} />
+        {username ? <div style={{ display: "flex", fontSize: 38, fontWeight: 800, opacity: 0.75, letterSpacing: 1 }}>@{username}</div> : null}
         <div
           style={{
             display: "flex",
@@ -78,7 +89,7 @@ export async function renderCard({ text, username }: { text: string; username?: 
         >
           {text}
         </div>
-        <div style={{ display: "flex", marginTop: 34, padding: "16px 38px", borderRadius: 999, backgroundColor: BRAND, fontSize: 36, fontWeight: 800 }}>
+        <div style={{ display: "flex", marginTop: 34, padding: "16px 38px", borderRadius: 999, backgroundColor: look.accent, color: inkOn(look.accent), fontSize: 36, fontWeight: 800 }}>
           Aşağıdaki butona dokun
         </div>
       </div>
@@ -88,7 +99,7 @@ export async function renderCard({ text, username }: { text: string; username?: 
 }
 
 /** The card picture as a response; a drawing failure answers 404, and Instagram then shows the card without one. */
-export async function cardRoute(props: { text: string; username?: string }) {
+export async function cardRoute(props: { text: string; username?: string; look: CardLook }) {
   try {
     const png = await (await renderCard(props)).arrayBuffer();
     return new Response(png, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400, stale-while-revalidate=604800" } });

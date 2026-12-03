@@ -52,7 +52,16 @@ export type IgSettings = {
   /** this deployment's public address as Meta reaches it (kept from the webhook's own calls): the card picture's
    *  address is built on it, since Instagram fetches that picture from outside */
   siteUrl?: string;
+  /** the drawn card picture's colours (#rrggbb); a missing one = the default */
+  cardLook?: { bg?: string; accent?: string };
 };
+/** The drawn card picture's colours: the background and the accent (the button-like strip and the glow). */
+export const CARD_LOOK = { bg: "#071030", accent: "#d62a0d" };
+const HEX = /^#[0-9a-f]{6}$/i;
+export const cardLook = (s: Pick<IgSettings, "cardLook">) => ({
+  bg: HEX.test(s.cardLook?.bg ?? "") ? s.cardLook!.bg!.toLowerCase() : CARD_LOOK.bg,
+  accent: HEX.test(s.cardLook?.accent ?? "") ? s.cardLook!.accent!.toLowerCase() : CARD_LOOK.accent,
+});
 
 export type IgRule = {
   id: number;
@@ -120,7 +129,8 @@ const cardImageUrl = (rule: IgRule, s: IgSettings) => {
   const own = ruleCard(rule).image?.trim();
   if (own) return own;
   if (!s.siteUrl) return "";
-  const v = createHmac("sha256", "v").update(`${cardImageText(rule)}|${s.username ?? ""}`).digest("hex").slice(0, 8);
+  const look = cardLook(s);
+  const v = createHmac("sha256", "v").update(`${cardImageText(rule)}|${s.username ?? ""}|${look.bg}|${look.accent}`).digest("hex").slice(0, 8);
   return `${s.siteUrl}/kart/${ruleCode(rule.id)}?v=${v}`;
 };
 

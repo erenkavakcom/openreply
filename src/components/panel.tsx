@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, Check, Copy, ListChecks, LogOut, MessageCircle, Pencil, Plus, Send, Trash2 } from "lucide-react";
-import { disconnectIg, flushIgQueue, logout, removeIgRule, saveIgConnection, saveIgRule } from "@/app/actions";
+import { disconnectIg, flushIgQueue, logout, removeIgRule, saveCardLook, saveIgConnection, saveIgRule } from "@/app/actions";
 import { Brand } from "@/components/brand";
 import { btnGhost, btnPrimary, card, hint, input, label } from "@/lib/ui";
 import { UsageMeter } from "@/components/usage-meter";
@@ -124,6 +124,7 @@ export function Panel({
   usage,
   defaultGateText,
   postbacks,
+  cardLook,
 }: {
   connection: Connection;
   rules: Rule[];
@@ -135,8 +136,18 @@ export function Panel({
   defaultGateText: string;
   /** whether Meta reports taps on template buttons to us; null = not read yet (read on the first gated send) */
   postbacks?: { ok: boolean; why: string } | null;
+  /** the drawn card picture's saved colours */
+  cardLook: { bg: string; accent: string };
 }) {
   const router = useRouter();
+  const [look, setLook] = useState(cardLook);
+  // the preview follows the pickers a moment later, not on every step of a drag
+  const [shown, setShown] = useState(cardLook);
+  useEffect(() => {
+    const t = setTimeout(() => setShown(look), 400);
+    return () => clearTimeout(t);
+  }, [look]);
+  const hexOk = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [token, setToken] = useState("");
@@ -620,6 +631,61 @@ export function Panel({
               <span className="ml-2 text-xs text-mist tabular-nums">{rules.length} kural</span>
             </nav>
           )}
+        </section>
+      )}
+
+      {tab === "kurallar" && (
+        <section className={`${card} mt-6`}>
+          <h2 className="font-display text-xl font-extrabold">Kart görseli</h2>
+          <p className="mt-1 text-sm text-mist">
+            Kartların görseli bu renklerle çizilir; bütün kurallar için geçerlidir. Üstündeki yazıyı her kuralın &quot;Görsele yazılacak yazı&quot; alanından verirsin.
+          </p>
+          <div className="mt-4 grid items-start gap-5 sm:grid-cols-[1fr_260px]">
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(() => saveCardLook(look));
+              }}
+            >
+              {(
+                [
+                  ["bg", "Arka plan rengi"],
+                  ["accent", "Vurgu rengi (alttaki şerit ve arkadaki ışık)"],
+                ] as const
+              ).map(([key, name]) => (
+                <label key={key}>
+                  <span className={label}>{name}</span>
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={hexOk(look[key]) ? look[key] : "#000000"}
+                      onChange={(e) => setLook({ ...look, [key]: e.target.value })}
+                      className="h-10 w-12 shrink-0 cursor-pointer rounded-lg bg-transparent"
+                      aria-label={name}
+                    />
+                    <input value={look[key]} maxLength={7} onChange={(e) => setLook({ ...look, [key]: e.target.value.trim() })} className={`${input} font-mono text-[13px]`} placeholder="#071030" />
+                  </span>
+                </label>
+              ))}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={pending || !hexOk(look.bg) || !hexOk(look.accent)} className={btnPrimary}>
+                  Renkleri kaydet
+                </button>
+              </div>
+            </form>
+            {hexOk(shown.bg) && hexOk(shown.accent) && (
+              // drawn by the server for the signed-in owner; a plain <img>, since it changes with the pickers
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/kart/onizleme?t=${encodeURIComponent("ÖRNEK YAZI")}&bg=${shown.bg.slice(1)}&accent=${shown.accent.slice(1)}`}
+                alt="Kart görseli önizlemesi"
+                width={260}
+                height={260}
+                className="aspect-square w-full max-w-[260px] rounded-xl ring-1 ring-white/10"
+              />
+            )}
+          </div>
         </section>
       )}
 

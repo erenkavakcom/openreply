@@ -170,6 +170,17 @@ export async function saveIgRule(input: {
   return { ok: true, message: `${id ? "Kural güncellendi." : "Kural eklendi."} ${where}` };
 }
 
+/** The drawn card picture's colours, for every rule. */
+export async function saveCardLook(input: { bg: string; accent: string }): Promise<IgState> {
+  await requireOwner();
+  const hex = (v: unknown) => (/^#[0-9a-f]{6}$/i.test(str(v, 7)) ? str(v, 7).toLowerCase() : "");
+  const bg = hex(input.bg);
+  const accent = hex(input.accent);
+  if (!bg || !accent) return { ok: false, message: "Renkleri #1a2b3c biçiminde yaz." };
+  await writeIg({ ...(await readIg()), cardLook: { bg, accent } });
+  return { ok: true, message: "Kart renkleri kaydedildi. Bundan sonra giden kartlar bu renklerle çizilir." };
+}
+
 export async function removeIgRule(id: number): Promise<IgState> {
   await requireOwner();
   await execute("DELETE FROM ig_rules WHERE id = ?", [Math.trunc(Number(id))]);
