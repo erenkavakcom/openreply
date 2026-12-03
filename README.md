@@ -135,6 +135,10 @@ bir kez çalıştırır; ama her yeni yorum ve paneli her açışın da sırayı
 
 ## Sürüm notları
 
+**1.6.3 (3 Aralık 2026)**
+
+- Kart görseli sadeleşti: köşe çerçeveleri kalktı, yazı Montserrat ile yazılıyor, alttaki şerit köşeli. Renkler yine "Kart görseli" bölümünden.
+
 **1.6.2 (3 Aralık 2026)**
 
 - **Kart görselinin renkleri ayarlanıyor.** Kurallar sekmesinin altındaki yeni "Kart görseli" bölümünden arka plan ve vurgu rengini seç (kendi sitenin renkleri gibi); yanında önizlemesi çıkar. Bütün kuralların görseli bu renklerle çizilir.

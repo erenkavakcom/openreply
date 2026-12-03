@@ -1,17 +1,17 @@
 import { ImageResponse } from "next/og";
-import { NUNITO } from "@/lib/card-fonts";
+import { CARD_FONT } from "@/lib/card-fonts";
 
 // The picture on the card a comment's DM carries (the generic template in lib/instagram), drawn here so a rule needs
-// no picture of its own: the rule's text in large letters, the account's @name above it. Square; Instagram may crop it
-// to a wide strip, so everything that matters sits in the middle band.
+// no picture of its own: the rule's text in large letters, the account's @name above it, in the colours set in the
+// panel. Square; Instagram may crop it to a wide strip, so everything sits in the middle band.
 
-// Only the ExtraBold files (everything on the card is bold). The Latin Extended file carries the Turkish letters (ş, ğ,
-// İ) and gets a name of its own: the renderer keeps one font per name and weight, so under the same name it is
-// dropped and those letters are drawn thin, in the renderer's built-in font.
-const fonts = (["latin-800", "latin-ext-800"] as const).map((f) => ({
-  name: f === "latin-800" ? "Nunito" : "Nunito Ext",
-  data: Buffer.from(NUNITO[f], "base64"),
-  weight: 800 as const,
+// The Latin Extended file carries the Turkish letters (ş, ğ, İ) and gets a name of its own: the renderer keeps one
+// font per name and weight, so under the same name it is dropped and those letters are drawn thin, in the renderer's
+// built-in font.
+const fonts = (["latin-700", "latin-ext-700"] as const).map((f) => ({
+  name: f === "latin-700" ? "Montserrat" : "Montserrat Ext",
+  data: Buffer.from(CARD_FONT[f], "base64"),
+  weight: 700 as const,
   style: "normal" as const,
 }));
 
@@ -33,25 +33,13 @@ export const CARD_SIZE = { width: 1080, height: 1080 };
 const sizeFor = (text: string) => {
   const longest = Math.max(...text.split(/\s+/).map((w) => [...w].length), 1);
   const total = [...text].length;
-  const byWord = longest > 14 ? 84 : longest > 12 ? 104 : longest > 9 ? 132 : longest > 6 ? 172 : 224;
-  const byLength = total > 44 ? 68 : total > 30 ? 84 : total > 18 ? 104 : total > 12 ? 132 : 224;
+  const byWord = longest > 14 ? 72 : longest > 12 ? 88 : longest > 9 ? 112 : longest > 6 ? 146 : 190;
+  const byLength = total > 44 ? 58 : total > 30 ? 70 : total > 18 ? 88 : total > 12 ? 112 : 190;
   return Math.min(byWord, byLength);
 };
 
-function Corner({ pos, color }: { pos: "tl" | "tr" | "bl" | "br"; color: string }) {
-  // the image renderer chokes on style keys set to undefined, so only the needed ones are added
-  const b = `4px solid ${color}`;
-  const style: Record<string, string | number> = { position: "absolute", width: 44, height: 44 };
-  style[pos[0] === "t" ? "top" : "bottom"] = 28;
-  style[pos[1] === "l" ? "left" : "right"] = 28;
-  style[pos[0] === "t" ? "borderTop" : "borderBottom"] = b;
-  style[pos[1] === "l" ? "borderLeft" : "borderRight"] = b;
-  return <div style={style} />;
-}
-
 export async function renderCard({ text, username, look }: { text: string; username?: string; look: CardLook }) {
   const size = sizeFor(text);
-  const ink = inkOn(look.bg);
   return new ImageResponse(
     (
       <div
@@ -63,33 +51,17 @@ export async function renderCard({ text, username, look }: { text: string; usern
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: look.bg,
-          backgroundImage: `radial-gradient(circle at 50% 50%, ${mix(look.bg, look.accent, 0.3)} 0%, ${look.bg} 70%)`,
-          color: ink,
-          fontFamily: "Nunito, Nunito Ext",
-          position: "relative",
+          backgroundImage: `radial-gradient(circle at 50% 50%, ${mix(look.bg, look.accent, 0.3)} 0%, ${look.bg} 72%)`,
+          color: inkOn(look.bg),
+          fontFamily: "Montserrat, Montserrat Ext",
+          fontWeight: 700,
         }}
       >
-        <Corner pos="tl" color={ink} />
-        <Corner pos="tr" color={ink} />
-        <Corner pos="bl" color={ink} />
-        <Corner pos="br" color={ink} />
-        {username ? <div style={{ display: "flex", fontSize: 38, fontWeight: 800, opacity: 0.75, letterSpacing: 1 }}>@{username}</div> : null}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            fontSize: size,
-            fontWeight: 800,
-            lineHeight: 1.08,
-            letterSpacing: size > 120 ? -3 : -1,
-            marginTop: 12,
-            padding: "0 70px",
-            textAlign: "center",
-          }}
-        >
+        {username ? <div style={{ display: "flex", fontSize: 34, opacity: 0.75, marginBottom: 14 }}>@{username}</div> : null}
+        <div style={{ display: "flex", justifyContent: "center", fontSize: size, lineHeight: 1.1, letterSpacing: size > 110 ? -3 : -1, padding: "0 64px", textAlign: "center" }}>
           {text}
         </div>
-        <div style={{ display: "flex", marginTop: 34, padding: "16px 38px", borderRadius: 999, backgroundColor: look.accent, color: inkOn(look.accent), fontSize: 36, fontWeight: 800 }}>
+        <div style={{ display: "flex", marginTop: 30, padding: "15px 36px", borderRadius: 12, backgroundColor: look.accent, color: inkOn(look.accent), fontSize: 32 }}>
           Aşağıdaki butona dokun
         </div>
       </div>

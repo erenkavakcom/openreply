@@ -122,6 +122,8 @@ export const cardImageText = (rule: Pick<IgRule, "card_json" | "keywords">) =>
   [...(ruleCard(rule).imageText ?? "").trim()].slice(0, 60).join("") ||
   (rule.keywords.split(",").map((k) => k.trim()).find(Boolean) ?? "").toLocaleUpperCase("tr-TR") ||
   "HAZIR";
+/** raised when the drawing itself changes, so cards sent after an update do not show the old picture */
+const CARD_DRAWING = 2;
 /** The card picture's address: the rule's own picture, else the one drawn here. Empty until the deployment's public
  *  address is known (the first webhook call brings it); the card then goes without a picture. The "v" changes with
  *  what the picture shows, because Instagram keeps a fetched picture by its address. */
@@ -130,7 +132,7 @@ const cardImageUrl = (rule: IgRule, s: IgSettings) => {
   if (own) return own;
   if (!s.siteUrl) return "";
   const look = cardLook(s);
-  const v = createHmac("sha256", "v").update(`${cardImageText(rule)}|${s.username ?? ""}|${look.bg}|${look.accent}`).digest("hex").slice(0, 8);
+  const v = createHmac("sha256", "v").update(`${CARD_DRAWING}|${cardImageText(rule)}|${s.username ?? ""}|${look.bg}|${look.accent}`).digest("hex").slice(0, 8);
   return `${s.siteUrl}/kart/${ruleCode(rule.id)}?v=${v}`;
 };
 
