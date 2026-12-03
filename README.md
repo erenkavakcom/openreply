@@ -135,6 +135,12 @@ bir kez çalıştırır; ama her yeni yorum ve paneli her açışın da sırayı
 
 ## Sürüm notları
 
+**1.6.4 (3 Aralık 2026)**
+
+- **Kalıcı buton tek tıkla açılıyor.** Kuralın "Sadece takip edenlere gönder" kutusunda yeni **Kalıcı butonu kontrol et ve aç** düğmesi var: hesabının Meta'daki webhook aboneliğini okur, `messaging_postbacks` eksikse aboneliğe ekler ve sonucu yazar. Meta uygulamasında alanı açmak, daha önce abone olmuş bir hesaba onu kendiliğinden eklemiyor.
+- Buton durumu artık veritabanında tutuluyor; Vercel gibi sunucularda panel de gönderimle aynı durumu gösterir.
+- Kalıcı buton reddedilip soru başka biçimde gittiyse, sebebi Gönderimler listesinde o satırda yazar.
+
 **1.6.3 (3 Aralık 2026)**
 
 - Kart görseli sadeleşti: köşe çerçeveleri kalktı, yazı Montserrat ile yazılıyor, alttaki şerit köşeli. Renkler yine "Kart görseli" bölümünden.

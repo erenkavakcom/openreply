@@ -11,7 +11,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
   await connection();
   if (!hasDatabase() || !passwordReady() || !(await isSignedIn())) redirect("/giris");
   const { sayfa } = await searchParams;
-  const [settings, rules, log, stats, url, [seen], usage] = await Promise.all([
+  const [settings, rules, log, stats, url, [seen], usage, postbacks] = await Promise.all([
     readIg().then(refreshTokenIfDue),
     listRules(),
     listEvents(Number(sayfa) || 1),
@@ -19,6 +19,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
     siteUrl(),
     query<{ id: number }>("SELECT id FROM ig_events LIMIT 1"),
     usageStats(),
+    postbackState(),
   ]);
   // opening the panel also sends whatever waits in the queue
   if (stats.queued) after(() => processQueue(20));
@@ -47,7 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
       stats={{ ...stats, dmCap: DM_PER_HOUR, replyCap: REPLIES_PER_HOUR }}
       usage={usage}
       defaultGateText={DEFAULT_GATE_TEXT}
-      postbacks={postbackState()}
+      postbacks={postbacks}
       cardLook={cardLook(settings)}
     />
   );

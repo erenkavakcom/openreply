@@ -5,6 +5,7 @@ import { execute, query } from "@/lib/db";
 import {
   clearMetaPause,
   cleanToken,
+  ensurePostbacks,
   findMedia,
   findPageTokenNow,
   hourStats,
@@ -168,6 +169,12 @@ export async function saveIgRule(input: {
     await execute("INSERT INTO ig_rules (keywords, media_id, media_url, dm_text, reply_text, active, follow_gate, gate_text, card_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
   const where = mediaId ? "Sadece seçtiğin videonun yorumlarında çalışır." : "Bütün gönderilerin yorumlarında çalışır.";
   return { ok: true, message: `${id ? "Kural güncellendi." : "Kural eklendi."} ${where}` };
+}
+
+/** "Kalıcı butonu kontrol et" in the panel: reads the account's webhook subscription and adds the button field if it is missing. */
+export async function checkIgButtons(): Promise<IgState> {
+  await requireOwner();
+  return ensurePostbacks();
 }
 
 /** The drawn card picture's colours, for every rule. */

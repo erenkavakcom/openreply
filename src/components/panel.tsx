@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, Check, Copy, ListChecks, LogOut, MessageCircle, Pencil, Plus, Send, Trash2 } from "lucide-react";
-import { disconnectIg, flushIgQueue, logout, removeIgRule, saveCardLook, saveIgConnection, saveIgRule } from "@/app/actions";
+import { checkIgButtons, disconnectIg, flushIgQueue, logout, removeIgRule, saveCardLook, saveIgConnection, saveIgRule } from "@/app/actions";
 import { Brand } from "@/components/brand";
 import { btnGhost, btnPrimary, card, hint, input, label } from "@/lib/ui";
 import { UsageMeter } from "@/components/usage-meter";
@@ -490,8 +490,12 @@ export function Panel({
                         ? "Buton türü ilk gönderimde belli olur: Meta'da messaging_postbacks aboneliği varsa kalıcı buton, yoksa hızlı yanıt butonu gider."
                         : postbacks.ok
                           ? "Kalıcı buton açık: Meta buton dokunuşlarını bildiriyor."
-                          : `Hızlı yanıt butonu gidiyor. ${postbacks.why} Kalıcı buton için Meta'daki webhook alanlarında messaging_postbacks'e de abone ol.`}
+                          : `Hızlı yanıt butonu gidiyor. ${postbacks.why}`}
                     </span>
+                    <button type="button" disabled={pending} className="mt-2 text-xs font-semibold underline underline-offset-2 hover:text-white" onClick={() => run(checkIgButtons)}>
+                      Kalıcı butonu kontrol et ve aç
+                    </button>
+                    <span className="mt-1 block text-xs text-mist">Meta&apos;daki aboneliği şimdi okur; messaging_postbacks eksikse hesabın aboneliğine ekler.</span>
                   </span>
                 </label>
                 {draft.followGate && (

@@ -23,6 +23,9 @@ const KEY = "instagram";
 const PRECHECK_FOLLOW = false;
 const ASK_ON_TAP = true;
 
+/** what Meta said about the account's webhook subscription: whether template-button taps reach us, and the fields */
+type PostbackState = { ok: boolean; at: number; why?: string; fields?: string[]; unread?: boolean };
+
 export type IgSettings = {
   /** long-lived Instagram user token (60 days, refreshed here before it runs out) */
   token?: string;
@@ -531,7 +534,7 @@ type SendState = {
   /** the queue is being sent right now */
   running: boolean;
   /** whether Meta sends us the taps on template buttons (the "messaging_postbacks" subscription), and when that was read */
-  postbacks?: { ok: boolean; at: number; why?: string };
+  postbacks?: PostbackState;
 };
 const G: SendState = ((globalThis as unknown as { __igSend?: SendState }).__igSend ??= {
   limitedUntil: 0,
@@ -599,26 +602,75 @@ const onPage = (s: IgSettings) => Boolean(s.host !== "instagram" && s.pageToken 
  * its own, "messaging_postbacks". A quick reply's tap comes as an ordinary message, which every setup receives. An
  * account not subscribed to that field would send the button and never hear the tap: the person would wait for
  * nothing. So the subscription is read from Meta (every six hours, one call) and the template button is used only
- * when it is there; otherwise, and whenever the answer cannot be read, the quick reply goes as it always did.
+ * when it is there; otherwise, and whenever the answer cannot be read, the quick reply goes as it always did. What
+ * was read is kept in the database as well as in memory: on a serverless host each call may run in a fresh copy of
+ * this module, and the panel has to show the same answer the sender used.
  */
-async function postbacksOn(s: IgSettings): Promise<boolean> {
-  const now = Date.now();
-  if (G.postbacks && now - G.postbacks.at < (G.postbacks.ok ? 6 : 1) * 3_600_000) return G.postbacks.ok;
-  let ok = false;
-  let why = "";
+const POSTBACK_KEY = "instagram-postbacks";
+const postbackFresh = (p: PostbackState) => Date.now() - p.at < (p.ok ? 6 : 1) * 3_600_000;
+async function storedPostbacks(): Promise<PostbackState | null> {
+  const [row] = await query<{ data: string }>("SELECT data FROM settings WHERE key = ?", [POSTBACK_KEY]);
+  try {
+    return row ? (JSON.parse(row.data) as PostbackState) : null;
+  } catch {
+    return null;
+  }
+}
+async function keepPostbacks(p: PostbackState) {
+  G.postbacks = p;
+  await execute("INSERT INTO settings (key, data) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data", [POSTBACK_KEY, JSON.stringify(p)]).catch(() => {});
+  return p;
+}
+/** One call to Meta: the fields this account's webhook subscription carries. */
+async function readSubscription(s: IgSettings): Promise<PostbackState> {
   try {
     const r = await graph<{ data?: { subscribed_fields?: string[] }[] }>("/me/subscribed_apps", { token: tok(s), host: s.host });
-    ok = (r.data ?? []).some((a) => (a.subscribed_fields ?? []).includes("messaging_postbacks"));
-    if (!ok) why = "Meta'da bu hesabın aboneliklerinde messaging_postbacks yok.";
+    const fields = [...new Set((r.data ?? []).flatMap((a) => a.subscribed_fields ?? []))];
+    const ok = fields.includes("messaging_postbacks");
+    return { ok, at: Date.now(), fields, why: ok ? "" : `Meta'da bu hesabın aboneliğinde messaging_postbacks yok (olanlar: ${fields.join(", ") || "hiçbiri"}).` };
   } catch (e) {
     if (isRateLimit(e)) pauseForLimit();
-    why = `Abonelik okunamadı: ${(e as Error).message.slice(0, 120)}`;
+    return { ok: false, at: Date.now(), unread: true, why: `Abonelik okunamadı: ${(e as Error).message.slice(0, 160)}` };
   }
-  G.postbacks = { ok, at: now, why };
-  return ok;
+}
+async function postbacksOn(s: IgSettings): Promise<boolean> {
+  if (G.postbacks && postbackFresh(G.postbacks)) return G.postbacks.ok;
+  const kept = await storedPostbacks().catch(() => null);
+  if (kept && postbackFresh(kept)) return (G.postbacks = kept).ok;
+  return (await keepPostbacks(await readSubscription(s))).ok;
 }
 /** for the panel: null = not read yet */
-export const postbackState = () => (G.postbacks ? { ok: G.postbacks.ok, why: G.postbacks.why ?? "" } : null);
+export async function postbackState() {
+  const p = G.postbacks ?? (await storedPostbacks().catch(() => null));
+  return p ? { ok: p.ok, why: p.why ?? "" } : null;
+}
+/**
+ * The panel's "check the button" action: reads the subscription now and, when the account is subscribed without
+ * "messaging_postbacks", adds that field to the fields it already has (switching the field on in the Meta app does
+ * not add it to an account that was subscribed before).
+ */
+export async function ensurePostbacks(): Promise<{ ok: boolean; message: string }> {
+  const s = await withPageToken(await readIg());
+  if (!s.token) return { ok: false, message: "Önce Instagram hesabını bağla." };
+  let p = await readSubscription(s);
+  let added = "";
+  if (!p.ok && !p.unread) {
+    const base = p.fields?.length ? p.fields : s.host === "instagram" ? ["comments", "messages"] : ["messages"];
+    const fields = [...new Set([...base, "messaging_postbacks"])].join(",");
+    try {
+      await graph<Record<string, unknown>>(`/me/subscribed_apps?subscribed_fields=${encodeURIComponent(fields)}`, { token: tok(s), host: s.host, method: "POST" });
+      p = await readSubscription(s);
+      added = " Abonelik şimdi eklendi.";
+    } catch (e) {
+      await keepPostbacks(p);
+      return { ok: false, message: `${p.why} Eklemeyi denedim, Meta kabul etmedi: ${(e as Error).message.slice(0, 200)}` };
+    }
+  }
+  await keepPostbacks(p);
+  return p.ok
+    ? { ok: true, message: `Kalıcı buton açık: Meta buton dokunuşlarını bildiriyor.${added} (Abonelik alanları: ${(p.fields ?? []).join(", ")})` }
+    : { ok: false, message: p.why ?? "Abonelik okunamadı." };
+}
 /** The token calls go out with: the Page's when there is one, else the saved one. */
 const tok = (s: IgSettings) => {
   if (onPage(s)) {
@@ -1166,7 +1218,10 @@ async function deliver(ev: EventRow, rule: IgRule) {
   }
   if (gated) {
     // the link waits for the "followed" tap (handleMessage); the private reply still counts toward the hourly cap
-    await execute("UPDATE ig_events SET status = 'gated', sent_at = now(), error = '', next_try_at = NULL WHERE id = ?", [ev.id]);
+    // when a shape was refused before one went through, that is kept on the row: it says why the button that stays
+    // under the message did not go
+    const refused = notes.length ? `Soru gitti; önce denenen biçim reddedildi: ${notes.join(" | ")}`.slice(0, 400) : "";
+    await execute("UPDATE ig_events SET status = 'gated', sent_at = now(), error = ?, next_try_at = NULL WHERE id = ?", [refused, ev.id]);
   } else {
     await execute("UPDATE ig_events SET status = 'sent', sent_at = now(), error = '', next_try_at = NULL WHERE id = ?", [ev.id]);
     await execute("UPDATE ig_rules SET sent_count = sent_count + 1 WHERE id = ?", [rule.id]);
