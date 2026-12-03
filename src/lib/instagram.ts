@@ -49,6 +49,9 @@ export type IgSettings = {
   /** a second Facebook-side token that sees the Page (the saved one does not): only the Page's token is read with it */
   pageSource?: string;
   pageSourceShort?: boolean;
+  /** this deployment's public address as Meta reaches it (kept from the webhook's own calls): the card picture's
+   *  address is built on it, since Instagram fetches that picture from outside */
+  siteUrl?: string;
 };
 
 export type IgRule = {
@@ -82,8 +85,10 @@ export type RuleCard = {
   /** second button, shown only when it has an address */
   b2Label?: string;
   b2Url?: string;
-  /** the picture's address; empty = a card without a picture */
+  /** a picture of the rule's own (its address); empty = the picture drawn here (/kart/<code>) */
   image?: string;
+  /** what the drawn picture says in large letters; empty = the rule's first keyword */
+  imageText?: string;
 };
 export const ruleCard = (rule: Pick<IgRule, "card_json">): RuleCard => {
   try {
@@ -92,6 +97,31 @@ export const ruleCard = (rule: Pick<IgRule, "card_json">): RuleCard => {
   } catch {
     return {};
   }
+};
+
+/** A rule's code in the card picture's public address: the id and a signature, so the pictures of other rules
+ *  cannot be listed by counting. */
+export const ruleCode = (id: number) => `${id}-${createHmac("sha256", `kart:${process.env.DATABASE_URL || process.env.POSTGRES_URL || ""}`).update(String(id)).digest("hex").slice(0, 8)}`;
+export async function ruleByCode(code: string): Promise<IgRule | null> {
+  const m = /^(\d{1,9})-([0-9a-f]{8})$/.exec(code);
+  if (!m || ruleCode(Number(m[1])) !== code) return null;
+  const [rule] = await query<IgRule>("SELECT * FROM ig_rules WHERE id = ?", [Number(m[1])]);
+  return rule ?? null;
+}
+/** what the drawn card picture says: the rule's own line, else its first keyword in capitals */
+export const cardImageText = (rule: Pick<IgRule, "card_json" | "keywords">) =>
+  [...(ruleCard(rule).imageText ?? "").trim()].slice(0, 60).join("") ||
+  (rule.keywords.split(",").map((k) => k.trim()).find(Boolean) ?? "").toLocaleUpperCase("tr-TR") ||
+  "HAZIR";
+/** The card picture's address: the rule's own picture, else the one drawn here. Empty until the deployment's public
+ *  address is known (the first webhook call brings it); the card then goes without a picture. The "v" changes with
+ *  what the picture shows, because Instagram keeps a fetched picture by its address. */
+const cardImageUrl = (rule: IgRule, s: IgSettings) => {
+  const own = ruleCard(rule).image?.trim();
+  if (own) return own;
+  if (!s.siteUrl) return "";
+  const v = createHmac("sha256", "v").update(`${cardImageText(rule)}|${s.username ?? ""}`).digest("hex").slice(0, 8);
+  return `${s.siteUrl}/kart/${ruleCode(rule.id)}?v=${v}`;
 };
 
 /** the text every follow-gated rule had until 1.6.0; a rule that still carries it gets the questions instead */
@@ -155,12 +185,13 @@ const ASK_HINT = 'Takip ediyorsan bu mesaja "evet" yazman yeterli.';
 
 const URL_IN_TEXT = /https?:\/\/[^\s]+/i;
 /**
- * What a rule sends as its content, best shape first: a card with buttons when there is a link to put on one (the
+ * What a rule sends as its content, best shape first: a card with a picture (the rule's own, or the one drawn at
+ * /kart/<code>) and buttons, then the same without the picture, when there is a link to put on a button (the
  * card's own, or the first link in the DM text), and the DM text as it always went. No link written into the message
  * and no long text repeated to everyone: links sit behind buttons, as the tools that send at volume do. A rule with
  * no link anywhere sends its text as before.
  */
-export const contentShapes = (rule: IgRule): object[] => {
+export const contentShapes = (rule: IgRule, s: IgSettings): object[] => {
   const c = ruleCard(rule);
   const clip = (t: string | undefined, max: number) => [...(t ?? "").trim()].slice(0, max).join("");
   const found = (rule.dm_text.match(URL_IN_TEXT)?.[0] ?? "").replace(/[).,;:!?]+$/, "");
@@ -172,7 +203,7 @@ export const contentShapes = (rule: IgRule): object[] => {
   // the DM text without its links, when the card has no text of its own
   const rest = rule.dm_text.replace(new RegExp(URL_IN_TEXT.source, "gi"), "").replace(/\s+/g, " ").replace(/\s*[:👇]\s*$/u, "").trim();
   const text = clip(c.text, 80) || clip(rest, 80);
-  const image = c.image?.trim();
+  const image = cardImageUrl(rule, s);
   const plain = rule.dm_text.trim() || `${title}\n\n${buttons.map((b) => (b.type === "web_url" ? b.url : "")).join("\n")}`;
   return [
     ...(image
@@ -1062,7 +1093,7 @@ async function deliver(ev: EventRow, rule: IgRule) {
   // the button that stays goes only when Meta reports its taps to us (see postbacksOn); otherwise the quick reply
   const messages = gated
     ? [...((await postbacksOn(s)) ? [gateCard(gateText, ev.id)] : []), gateMessage(gateText, ev.id, ASK_BUTTON), gatePlain(gateText, ASK_HINT)]
-    : contentShapes(rule);
+    : contentShapes(rule, s);
   const notes: string[] = [];
   let delivered = false;
   let kind: FailKind = "final";
@@ -1404,7 +1435,7 @@ async function answerTap(ev: TapEvent, rule: IgRule, s: IgSettings, sender: stri
     if (follows || unknown) {
       // only a follow Instagram itself reported is remembered, never a tap alone
       if (ASK_ON_TAP && follows) await rememberFollower(sender);
-      await sendFirst(contentShapes(rule));
+      await sendFirst(contentShapes(rule, s));
       await execute("UPDATE ig_events SET status = 'sent', ig_user_id = ?, error = ?, next_try_at = NULL WHERE id = ?", [
         sender.slice(0, 40),
         !ASK_ON_TAP ? "Butona bastı, içerik gönderildi." : unknown ? "Takip durumu öğrenilemedi, içerik yine de gönderildi." : "Takip ediyor, içerik gönderildi.",

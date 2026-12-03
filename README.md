@@ -135,6 +135,12 @@ bir kez çalıştırır; ama her yeni yorum ve paneli her açışın da sırayı
 
 ## Sürüm notları
 
+**1.6.1 (3 Aralık 2026)**
+
+- **Kartın görseli kendiliğinden çiziliyor.** Kurala resim eklemene gerek yok: kart, ortasında büyük harflerle bir yazı ve üstünde hesabının adı olan bir görselle gider. Yazıyı kuralın "DM kartı" bölümündeki yeni **Görsele yazılacak yazı** alanına yazarsın (en fazla 60 karakter; boşsa ilk anahtar kelime yazılır). Kendi resmini kullanmak istersen "Kendi görselin" alanına adresini yaz, çizilen yerine o gider.
+- Görsel sitenin kendi adresinden (`/kart/...`) verilir; adres, Meta'nın webhook çağrısından öğrenilir. Güncellemeden sonraki ilk yorumla birlikte kartlar resimli gitmeye başlar. Kural listesinde her kuralın yanında **kart görseli** linki var, tıklayıp bakabilirsin.
+- Instagram resimli kartı kabul etmezse eskisi gibi resimsiz, butonlu mesaj gider.
+
 **1.6.0 (1 Aralık 2026)**
 
 - **İçerik artık kartla gidiyor.** Her kuralda yeni "DM kartı" bölümü var: başlık, açıklama, iki buton (ad ve link) ve isteğe bağlı görsel. Link mesajın içine yazılmıyor, butonun arkasında duruyor. Aynı linkin ya da aynı uzun metnin binlerce mesajda aynen gitmesi Instagram'ın spam filtresinin baktığı şey; kart bunu ortadan kaldırıyor.

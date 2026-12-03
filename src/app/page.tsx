@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Panel } from "@/components/panel";
 import { hasDatabase, query } from "@/lib/db";
 import { isSignedIn, passwordReady } from "@/lib/auth";
-import { DEFAULT_GATE_TEXT, postbackState, DM_PER_HOUR, REPLIES_PER_HOUR, hourStats, listEvents, listRules, processQueue, readIg, refreshTokenIfDue, tokenDaysLeft, usageStats } from "@/lib/instagram";
+import { DEFAULT_GATE_TEXT, postbackState, DM_PER_HOUR, REPLIES_PER_HOUR, hourStats, listEvents, listRules, processQueue, ruleCode, readIg, refreshTokenIfDue, tokenDaysLeft, usageStats } from "@/lib/instagram";
 import { siteUrl } from "@/lib/site-url";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ sayfa?: string | string[] }> }) {
@@ -34,7 +34,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
         siteUrl: url,
         webhookSeen: Boolean(seen),
       }}
-      rules={rules.map((r) => ({ ...r, active: Boolean(r.active), follow_gate: Boolean(r.follow_gate) }))}
+      rules={rules.map((r) => ({ ...r, active: Boolean(r.active), follow_gate: Boolean(r.follow_gate), card_image: `/kart/${ruleCode(r.id)}` }))}
       events={log.rows.map((e) => ({
         id: e.id,
         username: e.username,

@@ -34,13 +34,15 @@ export type Rule = {
   follow_gate: boolean;
   gate_text: string;
   card_json?: string | null;
+  /** where the picture drawn for this rule's card is served */
+  card_image?: string;
 };
 export type Event = { id: number; username: string; comment_text: string; status: string; error: string; created_at: string };
 export type Stats = { dms: number; replies: number; queued: number; dmCap: number; replyCap: number };
 type Draft = { id?: number; keywords: string; mediaId: string; dmText: string; replyText: string; active: boolean; followGate: boolean; gateText: string; card: Card };
 /** the DM card's own words and buttons (RuleCard in lib/instagram) */
-type Card = { title: string; text: string; b1Label: string; b1Url: string; b2Label: string; b2Url: string; image: string };
-const NO_CARD: Card = { title: "", text: "", b1Label: "", b1Url: "", b2Label: "", b2Url: "", image: "" };
+type Card = { title: string; text: string; b1Label: string; b1Url: string; b2Label: string; b2Url: string; image: string; imageText: string };
+const NO_CARD: Card = { title: "", text: "", b1Label: "", b1Url: "", b2Label: "", b2Url: "", image: "", imageText: "" };
 const cardOf = (json?: string | null): Card => {
   try {
     return { ...NO_CARD, ...(JSON.parse(json || "{}") as Partial<Card>) };
@@ -419,8 +421,8 @@ export function Panel({
               <fieldset className="grid gap-3 rounded-xl p-3.5 ring-1 ring-white/10">
                 <legend className="px-1 text-sm font-semibold">DM kartı</legend>
                 <p className="text-xs text-mist">
-                  Kişiye giden mesaj bu kart: başlık, açıklama ve en fazla iki buton. Linki butona koy; mesajın içine link yazılmaz. Prompt ya da uzun bir içerik vereceksen onu kendi
-                  sayfana koyup linkini butona yaz. Görsel linki verirsen kart resimli gider.
+                  Kişiye giden mesaj bu kart: görsel, başlık, açıklama ve en fazla iki buton. Linki butona koy; mesajın içine link yazılmaz. Prompt ya da uzun bir içerik vereceksen onu
+                  kendi sayfana koyup (PDF, Google Docs, kendi siten) linkini butona yaz. Görseli sistem kendisi çizer.
                 </p>
                 <div className="grid gap-3">
                   <label>
@@ -452,7 +454,13 @@ export function Panel({
                 </div>
                 <div className="grid gap-3">
                   <label>
-                    <span className={label}>Görsel linki (isteğe bağlı, herkese açık bir resim adresi)</span>
+                    <span className={label}>Görsele yazılacak yazı (en fazla 60 karakter)</span>
+                    <span className={hint}>Kartın görseli kendiliğinden çizilir ve ortasına bu yazılır. Kısa tut: bir iki kelime en büyük çıkar. Boşsa ilk anahtar kelime yazılır.</span>
+                    <input value={draft.card.imageText} maxLength={60} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, imageText: e.target.value } })} className={input} placeholder="ChatGPT'nin 5 gizli kodu" />
+                  </label>
+                  <label>
+                    <span className={label}>Kendi görselin (isteğe bağlı)</span>
+                    <span className={hint}>Herkese açık bir resim adresi yazarsan çizilen görsel yerine o gider.</span>
                     <input value={draft.card.image} onChange={(e) => setDraft({ ...draft, card: { ...draft.card, image: e.target.value } })} className={input} placeholder="https://.../kapak.jpg" />
                   </label>
                 </div>
@@ -550,6 +558,14 @@ export function Panel({
                         · {r.sent_count} DM gönderildi
                         {r.follow_gate ? " · sadece takip edenlere" : ""}
                         {r.active ? "" : " · kapalı"}
+                        {r.card_image && !cardOf(r.card_json).image && (cardOf(r.card_json).b1Url || /https?:\/\//i.test(r.dm_text)) ? (
+                          <>
+                            {" · "}
+                            <a href={r.card_image} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white">
+                              kart görseli
+                            </a>
+                          </>
+                        ) : null}
                       </p>
                     </div>
                     <div className="flex gap-1">

@@ -112,7 +112,7 @@ export async function saveIgRule(input: {
   active: boolean;
   followGate: boolean;
   gateText: string;
-  card?: { title?: string; text?: string; b1Label?: string; b1Url?: string; b2Label?: string; b2Url?: string; image?: string };
+  card?: { title?: string; text?: string; b1Label?: string; b1Url?: string; b2Label?: string; b2Url?: string; image?: string; imageText?: string };
 }): Promise<IgState> {
   await requireOwner();
   const keywords = str(input.keywords, 300);
@@ -134,7 +134,7 @@ export async function saveIgRule(input: {
     }
   };
   const c = input.card ?? {};
-  const card = { title: str(c.title, 80), text: str(c.text, 80), b1Label: str(c.b1Label, 20), b1Url: web(c.b1Url), b2Label: str(c.b2Label, 20), b2Url: web(c.b2Url), image: web(c.image) };
+  const card = { title: str(c.title, 80), text: str(c.text, 80), b1Label: str(c.b1Label, 20), b1Url: web(c.b1Url), b2Label: str(c.b2Label, 20), b2Url: web(c.b2Url), image: web(c.image), imageText: str(c.imageText, 60) };
   if ((str(c.b1Url, 500) && !card.b1Url) || (str(c.b2Url, 500) && !card.b2Url) || (str(c.image, 500) && !card.image))
     return { ok: false, message: "Karttaki linklerden biri geçerli bir adres değil." };
   const cardJson = Object.values(card).some(Boolean) ? JSON.stringify(card) : "";

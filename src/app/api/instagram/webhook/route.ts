@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { after, type NextRequest } from "next/server";
 import { hasDatabase } from "@/lib/db";
-import { handleComment, handleMessage, processQueue, readIg, validSignature, type CommentChange, type IncomingMessage } from "@/lib/instagram";
+import { handleComment, handleMessage, processQueue, readIg, validSignature, writeIg, type CommentChange, type IncomingMessage } from "@/lib/instagram";
 
 // Meta's webhook for the Instagram app. GET: the one-time check when the address is saved in the Meta app.
 // POST: new comments. We answer Meta at once and send the DMs right after, so Meta never times out and retries.
@@ -44,9 +44,16 @@ export async function POST(req: NextRequest) {
   const body = await req.text();
   if (body.length > MAX_BODY) return new Response("Too large", { status: 413 });
 
-  const { appSecret } = await readIg();
+  const settings = await readIg();
+  const { appSecret } = settings;
   if (!appSecret || !validSignature(body, req.headers.get("x-hub-signature-256"), appSecret)) {
     return new Response("Bad signature", { status: 401 });
+  }
+  // Meta reached us at this address, so Instagram can fetch the card picture from it: kept once (and again if the
+  // address changes), only from a call whose signature was just checked
+  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").split(",")[0].trim();
+  if (/^[a-z0-9.-]+$/i.test(host) && !/^(localhost|127\.|\[)/i.test(host) && settings.siteUrl !== `https://${host}`) {
+    await writeIg({ ...settings, siteUrl: `https://${host}` }).catch(() => {});
   }
 
   let payload: Payload;
